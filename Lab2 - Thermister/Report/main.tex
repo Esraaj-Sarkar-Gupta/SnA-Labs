@@ -1,0 +1,254 @@
+\documentclass[12pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[a4paper, margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{float}
+
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=5pt,
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=2
+}
+\lstset{style=mystyle}
+
+\title{Lab 2 Report: Thermistor Characteristics and Signal Processing}
+\author{Esraaj Sarkar Gupta, Kanishk Khandelwal, Aditya Mishra}
+\date{August 11, 2026}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+This report outlines the procedures and findings of Lab 2, which primarily focuses on the characterization of a thermistor and its integration with a microcontroller for signal processing. The experiment aimed to record the continuous, temperature-dependent resistance of an NTC thermistor by capturing its heating and cooling profiles. Subsequently, an Arduino Uno's Analog-to-Digital Converter (ADC) was utilized to measure, process, and analyze the analog voltage signals produced by the thermistor circuit.
+
+\section{Results}
+
+\subsection{Heating and Cooling Curves}
+The thermistor's resistance was measured incrementally across varying temperatures during a heating phase, followed by a cooling phase. The compiled experimental data is presented in Table \ref{tab:temp_res}. 
+
+\begin{table}[H]
+    \centering
+    \caption{Thermistor Resistance during Heating and Cooling Phases}
+    \label{tab:temp_res}
+    \begin{tabular}{cccc}
+        \toprule
+        \multicolumn{2}{c}{\textbf{Heating Curve}} & \multicolumn{2}{c}{\textbf{Cooling Curve}} \\
+        \cmidrule(r){1-2} \cmidrule(l){3-4}
+        Temp ($^\circ$C) & Resistance (k$\Omega$) & Temp ($^\circ$C) & Resistance (k$\Omega$) \\
+        \midrule
+        27  & 6.380 & 95 & 0.720 \\
+        44  & 3.220 & 90 & 0.650 \\
+        55  & 2.050 & 85 & 0.808 \\
+        60  & 1.950 & 83 & 1.000 \\
+        63  & 1.763 & 77 & 1.600 \\
+        70  & 1.350 & 65 & 1.828 \\
+        80  & 1.055 & 60 & 1.930 \\
+        87  & 0.829 & 57 & 2.480 \\
+        90  & 0.715 & 55 & 3.527 \\
+        95  & 0.585 & -- & -- \\
+        100 & 0.570 & -- & -- \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+The corresponding graphical representation of these characteristics is shown in Figure \ref{fig:thermister_curve}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\textwidth]{images/thermister_curve.png}
+    \caption{Experimental heating and cooling curves of the thermistor.}
+    \label{fig:thermister_curve}
+\end{figure}
+
+\subsection{Signal Processing with Arduino Uno ADC}
+To effectively translate the continuous physical changes into a digital format, the 10-bit ADC of an Arduino Uno was employed as the core signal processing unit. The microcontroller acquired analog voltage data and transmitted both the raw ADC readings and the computed voltage levels over a serial connection. 
+
+The C++ program used for data extraction on the microcontroller is documented below:
+
+\begin{lstlisting}[language=C++, caption=Arduino Uno Code for ADC Signal Acquisition]
+const int ANALOG_PIN = A0;
+const int LED_PIN = LED_BUILTIN; // Built-in LED on pin 13
+const float V_REF = 5.0;         // Default Uno reference voltage (5.0V)
+
+// --- Optional: Voltage Divider Calibration ---
+// float R1 = 10000.0; // Resistor between Vin and A0 (in Ohms)
+// float R2 = 10000.0; // Resistor between A0 and GND (in Ohms)
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(LED_PIN, OUTPUT);
+}
+
+void loop() {
+  // Turn LED on to signal measurement start
+  digitalWrite(LED_PIN, HIGH);
+
+  int rawADC = analogRead(ANALOG_PIN);
+  float voltageA0 = (rawADC * V_REF) / 1023.0;
+
+  // float realVin = voltageA0 * (R1 + R2) / R2;
+
+  Serial.print("Raw ADC: ");
+  Serial.print(rawADC);
+  Serial.print("\t| Voltage at A0: ");
+  Serial.print(voltageA0, 3);
+  Serial.println(" V");
+
+  // Serial.print("\t| Actual Vin: ");
+  // Serial.print(realVin, 3);
+  // Serial.println(" V");
+
+  delay(100); // Hold LED high briefly so the pulse is clearly visible
+  digitalWrite(LED_PIN, LOW);
+
+  delay(1000); // Wait out the rest of the 500ms interval
+}
+\end{lstlisting}
+
+Following data collection, post-processing and visualization were performed in Python. Due to the discrete nature of the samples taken, a cubic spline interpolator was implemented to estimate and fill the missing values for the thermistor across the temperature range. The choice of a cubic spline over simpler methods (like linear interpolation) is theoretically justified by the thermistor's underlying physical properties. Linear interpolation would artificially create sharp, non-differentiable edges between data points. In contrast, cubic splines maintain continuous first and second derivatives, offering an approximation that accurately mirrors the real-world analog curve.
+
+The Python implementation utilized for this analysis is included below:
+
+\begin{lstlisting}[language=Python, caption=Python Script for Interpolation and Curve Generation]
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.interpolate import CubicSpline
+
+# ---- Helpers ---- #
+def voltage_to_adc(voltage: float, v_ref: float = 5.0) -> int:
+    if voltage <= 0.0:
+        return 0
+    if voltage >= v_ref:
+        return 1023
+    return round((voltage * 1023.0) / v_ref)
+
+# ---- Data (Cleaned & Paired) ---- #
+voltage_curve_temps = [40, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95] 
+voltage_curve_voltages = [
+    3.87, 3.998, 4.15, 4.25, 4.31,
+    4.4,  4.47, 4.624, 4.67, 4.712,
+    4.736
+]
+
+voltage_curve_values = [voltage_to_adc(volt) for volt in voltage_curve_voltages]
+
+# Sort data monotonically by temperature
+x_data = np.array(voltage_curve_temps)
+y_adc = np.array(voltage_curve_values)
+y_volt = np.array(voltage_curve_voltages)
+
+sort_idx = np.argsort(x_data)
+x_sorted = x_data[sort_idx]
+y_adc_sorted = y_adc[sort_idx]
+y_volt_sorted = y_volt[sort_idx]
+
+# Dense grid for evaluation
+x_dense = np.linspace(x_sorted.min(), x_sorted.max(), 300)
+
+# ==========================================
+# FIGURE 1: ADC Values (Raw vs Interpolated)
+# ==========================================
+adc_spline = CubicSpline(x_sorted, y_adc_sorted)
+y_adc_smooth = adc_spline(x_dense)
+
+plt.figure(figsize=(8, 5))
+
+# Raw connected curve & data points
+plt.plot(x_sorted, y_adc_sorted, "--o", color="darkgreen", alpha=0.5, label="Raw Discrete Line")
+plt.scatter(x_sorted, y_adc_sorted, color="black", zorder=4, label="Raw ADC Points")
+
+# Interpolated smooth curve
+plt.plot(x_dense, y_adc_smooth, color="mediumseagreen", linewidth=2, label="Cubic Spline Fit")
+
+plt.xlabel("Temperature (°C)")
+plt.ylabel("ADC Value (10-bit)")
+plt.title("ADC vs Temperature: Raw vs Cubic Spline Interpolation")
+plt.grid(True, linestyle="--", alpha=0.6)
+plt.legend()
+plt.tight_layout()
+plt.savefig("ADC_results_combined.png", dpi=300)
+plt.close()
+
+# ==========================================
+# FIGURE 2: Voltage (Raw vs Interpolated)
+# ==========================================
+volt_spline = CubicSpline(x_sorted, y_volt_sorted)
+y_volt_smooth = volt_spline(x_dense)
+
+plt.figure(figsize=(8, 5))
+
+# Raw connected voltage curve & data points
+plt.plot(x_sorted, y_volt_sorted, "--o", color="darkred", alpha=0.5, label="Raw Voltage Line")
+plt.scatter(x_sorted, y_volt_sorted, color="black", zorder=4, label="Raw Voltage Points")
+
+# Interpolated smooth voltage curve
+plt.plot(x_dense, y_volt_smooth, color="crimson", linewidth=2, label="Cubic Spline Voltage Fit")
+
+plt.xlabel("Temperature (°C)")
+plt.ylabel("Voltage (V)")
+plt.title("Voltage vs Temperature: Raw vs Cubic Spline Interpolation")
+plt.grid(True, linestyle="--", alpha=0.6)
+plt.legend()
+plt.tight_layout()
+plt.savefig("Voltage_results_smooth.png", dpi=300)
+plt.close()
+
+print("Figures successfully saved: 'ADC_results_combined.png' and 'Voltage_results_smooth.png'")
+\end{lstlisting}
+
+Figure \ref{fig:adc_voltage} displays the resultant side-by-side comparison of the raw scatter points and the cubic spline interpolations for both voltage and ADC output.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/Voltage_results_smooth.png}
+        \caption{Voltage vs. Temperature}
+        \label{fig:voltage_smooth}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/ADC_results_combined.png}
+        \caption{ADC Value vs. Temperature}
+        \label{fig:adc_combined}
+    \end{subfigure}
+    \caption{Cubic spline interpolations mapping thermistor voltage and discrete ADC values to temperature.}
+    \label{fig:adc_voltage}
+\end{figure}
+
+\section{Discussion}
+
+\noindent\textbf{Why does thermistor resistance drop non-linearly with temperature increases?}\\
+Negative Temperature Coefficient (NTC) thermistors are constructed from semiconductor materials (such as sintered metal oxides). At lower ambient temperatures, the thermal energy is insufficient to break chemical bonds, leaving charge carriers bound in the valence band. As temperature increases, the injected thermal energy rapidly bridges the semiconductor bandgap, exciting a massive influx of electrons into the conduction band. Because charge carrier concentration exhibits an exponential dependency on temperature, the resistance of the thermistor drops in a similarly extreme, non-linear fashion. This relationship is mathematically modeled by the Steinhart-Hart equation.
+
+\vspace{1em}
+\noindent\textbf{How does the MAX6675 perform cold junction compensation automatically?}\\
+A thermocouple naturally measures relative temperature -- the voltage difference between its exposed measurement tip (the hot junction) and its connection back at the printed circuit board (the cold junction). In order to determine the absolute temperature at the hot junction, the absolute temperature of the cold junction must be simultaneously known. The MAX6675 IC achieves this autonomously by integrating a highly sensitive internal diode that continuously measures the ambient temperature at the cold junction itself. The IC converts this internal reading into a reference voltage, actively adds it to the raw thermoelectric voltage incoming from the thermocouple leads, and finally digitizes the correctly compensated sum. This automatic compensation prevents changes in room temperature from distorting the hot junction measurements.
+
+\section*{Note on Procedure and Reporting}
+Please note that the thermocouple experiment outlined in Part 2 of the lab manual was not performed. All data, coding, and analyses documented within this report apply exclusively to the thermistor experiment. All em--dashes in this report have been written by a human, we can write them too! We use \LaTeX!
+
+\end{document}
